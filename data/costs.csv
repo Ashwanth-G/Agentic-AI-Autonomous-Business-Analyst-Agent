@@ -1,0 +1,6 @@
+product_id,manufacturing_cost,shipping_cost,marketing_cost,overhead_cost
+P001,650,25,80,45
+P002,180,15,35,20
+P003,15,3,8,4
+P004,720,35,95,50
+P005,28,4,12,6

@@ -1,0 +1,12 @@
+# Core Data Processing
+pandas>=2.0.0
+numpy>=1.24.0
+
+# Visualization
+matplotlib>=3.7.0
+
+# Optional: OpenAI API (for real LLM integration)
+openai>=1.0.0
+
+# Utilities
+python-dateutil>=2.8.0

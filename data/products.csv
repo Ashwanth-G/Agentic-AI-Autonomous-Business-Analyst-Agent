@@ -1,0 +1,6 @@
+product_id,product_name,category,unit_price
+P001,Vandal,AR,1200
+P002,Phantom,AR,350
+P003,Operator,Sniper,145
+P004,Sheriff,Pistol,1200
+P005,Marshall,Sniper,165
