@@ -1,14 +1,19 @@
 # FastAPI Backend Implementation Guide
 
-This document provides a reference implementation for the FastAPI backend that this dashboard connects to.
+The **production backend** for this dashboard is **`api.py`** in the project root. It runs the same Python analysis pipeline as `main.py` and exposes results via REST.
 
-## Setup
+**To run the backend** (from project root):
 
 ```bash
-pip install fastapi uvicorn pydantic python-multipart
+pip install -r requirements.txt
+uvicorn api:app --reload --port 8000
 ```
 
-## Sample Implementation
+See **[CONNECTING.md](../CONNECTING.md)** for full stack setup (backend + frontend).
+
+---
+
+Below is a **reference/sample** implementation (mock data) for development if you prefer not to run the full pipeline.
 
 ```python
 from fastapi import FastAPI, HTTPException

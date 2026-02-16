@@ -422,6 +422,28 @@ For questions or issues:
 3. Examine example outputs
 4. Modify configuration as needed
 
+## 🌐 Dashboard & API (Frontend + Backend)
+
+A **React dashboard** in the `frontend/` folder and a **FastAPI backend** (`api.py`) let you run the same analysis from a web UI.
+
+### Run the full stack
+
+1. **Backend** (from project root):
+   ```bash
+   pip install -r requirements.txt
+   uvicorn api:app --reload --port 8000
+   ```
+2. **Frontend** (in another terminal):
+   ```bash
+   cd frontend
+   cp .env.example .env
+   npm install
+   npm run dev
+   ```
+3. Open **http://localhost:5173** – the dashboard uses the API at http://localhost:8000.
+
+See **[CONNECTING.md](CONNECTING.md)** for details, API endpoints, and troubleshooting.
+
 ## 🚀 Future Enhancements
 
 Potential improvements:

@@ -143,6 +143,12 @@ pnpm dev
 
 ## 🔌 Backend API Integration
 
+The **live backend** for this dashboard is the Python FastAPI server in the project root:
+
+- **File**: `../api.py` (same repo, parent folder)
+- **Run from repo root**: `uvicorn api:app --reload --port 8000`
+- **Full setup**: see **[CONNECTING.md](../CONNECTING.md)** in the repo root.
+
 The application expects a FastAPI backend with the following endpoints:
 
 ### API Endpoints
