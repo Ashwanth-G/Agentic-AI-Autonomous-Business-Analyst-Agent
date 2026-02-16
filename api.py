@@ -12,7 +12,7 @@ from typing import List, Literal, Optional
 # Ensure project root is on path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -53,8 +53,12 @@ class LossProduct(Product):
     reason: str
 
 
+StrategyFocus = Literal["balanced", "pricing", "sales", "cost", "turnaround"]
+
+
 class RecommendationRequest(BaseModel):
     targetProfit: float
+    strategyFocus: StrategyFocus = "balanced"
 
 
 class Strategy(BaseModel):
@@ -115,6 +119,21 @@ class PipelineCache:
         if cls._instance is None:
             cls._instance = PipelineCache()
         return cls._instance
+
+    @classmethod
+    def reset(cls) -> None:
+        """Invalidate cache so next request re-runs pipeline (e.g. after CSV upload)."""
+        if cls._instance is not None:
+            cls._instance._initialized = False
+            cls._instance._error = None
+            cls._instance._data_processor = None
+            cls._instance._processed_data = None
+            cls._instance._analysis_results = None
+            cls._instance._reasoning_insights = None
+            cls._instance._recommendations = None
+            cls._instance._validation_results = None
+            cls._instance._decisions = None
+            cls._instance._report_path = None
 
     def ensure_initialized(self) -> None:
         if self._initialized:
@@ -234,20 +253,17 @@ class PipelineCache:
             for p in loss_list
         ]
 
-    def get_recommendation(self, target_profit: float) -> RecommendationResponse:
-        self.ensure_initialized()
-        m = self._analysis_results["overall_metrics"]
-        current_revenue = m["total_revenue"]
-        current_cost = m["total_cost"]
-        current_profit = m["total_profit"]
-        current_margin = m["overall_profit_margin"]
-        target_profit_val = current_revenue * (target_profit / 100)
-        profit_gap = target_profit_val - current_profit
-
+    def _build_strategies_for_focus(self, focus: str) -> List[Strategy]:
+        """Build strategy list based on user condition/focus."""
         strategies: List[Strategy] = []
         sid = 1
+        pricing = self._recommendations.get("pricing", [])
+        sales = self._recommendations.get("sales_strategies", [])
+        cost = self._recommendations.get("cost_reduction", [])
+        loss_product_ids = {p["product_id"] for p in self._analysis_results.get("loss_products", [])}
 
-        for pr in self._recommendations.get("pricing", []):
+        def add_pricing(pr: dict) -> None:
+            nonlocal sid
             strategies.append(
                 Strategy(
                     id=f"p-{sid}",
@@ -259,12 +275,14 @@ class PipelineCache:
                 )
             )
             sid += 1
-        for ss in self._recommendations.get("sales_strategies", [])[:3]:
+
+        def add_sales(ss: dict) -> None:
+            nonlocal sid
             actions = ss.get("actions", [])
             strategies.append(
                 Strategy(
                     id=f"s-{sid}",
-                    title=ss.get("strategy", "Sales strategy"),
+                    title=f"{ss.get('product_name', '')}: {ss.get('strategy', 'Sales')}",
                     description="; ".join(actions[:2]) if actions else "",
                     impact=ss.get("expected_outcome", ""),
                     difficulty="medium",
@@ -272,7 +290,9 @@ class PipelineCache:
                 )
             )
             sid += 1
-        for cr in self._recommendations.get("cost_reduction", [])[:2]:
+
+        def add_cost(cr: dict) -> None:
+            nonlocal sid
             strategies.append(
                 Strategy(
                     id=f"c-{sid}",
@@ -285,6 +305,44 @@ class PipelineCache:
             )
             sid += 1
 
+        if focus == "pricing":
+            for pr in pricing:
+                add_pricing(pr)
+        elif focus == "sales":
+            for ss in sales:
+                add_sales(ss)
+        elif focus == "cost":
+            for cr in cost:
+                add_cost(cr)
+        elif focus == "turnaround":
+            added_pricing_ids = set()
+            for pr in pricing:
+                if pr.get("product_id") in loss_product_ids or pr.get("action") in ("INCREASE_PRICE", "OPTIMIZE_PRICE"):
+                    add_pricing(pr)
+                    added_pricing_ids.add(pr.get("product_id"))
+            for pr in pricing:
+                if pr.get("product_id") not in added_pricing_ids:
+                    add_pricing(pr)
+            for cr in cost:
+                if cr.get("product_id") in loss_product_ids:
+                    add_cost(cr)
+            for cr in cost:
+                if cr.get("product_id") not in loss_product_ids:
+                    add_cost(cr)
+            for ss in sales:
+                if "RESTRUCTURE" in ss.get("strategy", "") or "EXIT" in ss.get("strategy", ""):
+                    add_sales(ss)
+            for ss in sales:
+                if "RESTRUCTURE" not in ss.get("strategy", "") and "EXIT" not in ss.get("strategy", ""):
+                    add_sales(ss)
+        else:
+            for pr in pricing:
+                add_pricing(pr)
+            for ss in sales[:3]:
+                add_sales(ss)
+            for cr in cost[:2]:
+                add_cost(cr)
+
         if not strategies:
             strategies.append(
                 Strategy(
@@ -296,6 +354,19 @@ class PipelineCache:
                     timeline="Ongoing",
                 )
             )
+        return strategies
+
+    def get_recommendation(self, target_profit: float, strategy_focus: StrategyFocus = "balanced") -> RecommendationResponse:
+        self.ensure_initialized()
+        m = self._analysis_results["overall_metrics"]
+        current_revenue = m["total_revenue"]
+        current_cost = m["total_cost"]
+        current_profit = m["total_profit"]
+        current_margin = m["overall_profit_margin"]
+        target_profit_val = current_revenue * (target_profit / 100)
+        profit_gap = target_profit_val - current_profit
+
+        strategies = self._build_strategies_for_focus(strategy_focus)
 
         scenarios: List[Scenario] = []
         scenarios.append(
@@ -304,39 +375,44 @@ class PipelineCache:
                 revenue=round(current_revenue, 2),
                 cost=round(current_cost, 2),
                 profit=round(current_profit, 2),
-                margin=round(current_margin, 2),
+                margin=round((current_profit / current_revenue * 100) if current_revenue > 0 else 0, 2),
             )
         )
         if current_revenue > 0:
             rev_growth_revenue = current_cost + target_profit_val
+            rev_growth_revenue_r = round(rev_growth_revenue, 2)
+            target_profit_r = round(target_profit_val, 2)
             scenarios.append(
                 Scenario(
                     name="Revenue Growth",
-                    revenue=round(rev_growth_revenue, 2),
+                    revenue=rev_growth_revenue_r,
                     cost=round(current_cost, 2),
-                    profit=round(target_profit_val, 2),
-                    margin=round(target_profit, 2),
+                    profit=target_profit_r,
+                    margin=round((target_profit_r / rev_growth_revenue_r * 100) if rev_growth_revenue_r > 0 else 0, 2),
                 )
             )
             cost_opt_cost = current_revenue - target_profit_val
+            cost_opt_cost_r = round(cost_opt_cost, 2)
             scenarios.append(
                 Scenario(
                     name="Cost Optimization",
                     revenue=round(current_revenue, 2),
-                    cost=round(cost_opt_cost, 2),
-                    profit=round(target_profit_val, 2),
-                    margin=round(target_profit, 2),
+                    cost=cost_opt_cost_r,
+                    profit=target_profit_r,
+                    margin=round((target_profit_val / current_revenue * 100) if current_revenue > 0 else 0, 2),
                 )
             )
             hybrid_rev = current_revenue + profit_gap * 0.6
             hybrid_cost = current_cost - profit_gap * 0.4
+            hybrid_rev_r = round(hybrid_rev, 2)
+            hybrid_cost_r = round(hybrid_cost, 2)
             scenarios.append(
                 Scenario(
                     name="Balanced Approach",
-                    revenue=round(hybrid_rev, 2),
-                    cost=round(hybrid_cost, 2),
-                    profit=round(target_profit_val, 2),
-                    margin=round(target_profit, 2),
+                    revenue=hybrid_rev_r,
+                    cost=hybrid_cost_r,
+                    profit=target_profit_r,
+                    margin=round((target_profit_val / hybrid_rev_r * 100) if hybrid_rev_r > 0 else 0, 2),
                 )
             )
 
@@ -398,6 +474,21 @@ app.add_middleware(
 )
 
 
+def _log_routes():
+    """Log registered routes at startup so we can confirm POST /api/upload is present."""
+    for r in app.routes:
+        if hasattr(r, "methods") and hasattr(r, "path"):
+            methods = ",".join(sorted(r.methods - {"HEAD", "OPTIONS"})) if r.methods else ""
+            print(f"  {methods} {r.path}")
+
+
+@app.on_event("startup")
+async def startup():
+    print("Autonomous Business Analyst API starting. Registered routes:")
+    _log_routes()
+    print("  -> POST /api/upload is required for CSV upload. If missing, restart the server.\n")
+
+
 @app.get("/api/overview", response_model=Overview)
 async def get_overview():
     return PipelineCache.get().get_overview()
@@ -415,7 +506,7 @@ async def get_loss_products():
 
 @app.post("/api/recommendation", response_model=RecommendationResponse)
 async def get_recommendation(request: RecommendationRequest):
-    return PipelineCache.get().get_recommendation(request.targetProfit)
+    return PipelineCache.get().get_recommendation(request.targetProfit, request.strategyFocus)
 
 
 @app.get("/api/report", response_model=Report)
@@ -423,16 +514,70 @@ async def get_report():
     return PipelineCache.get().get_report()
 
 
+@app.get("/api/upload")
+async def upload_get():
+    """Hint: use POST with form fields sales, costs, products to upload CSV files."""
+    return {"detail": "Use POST with multipart form: sales, costs, products (CSV files)"}
+
+
+@app.post("/api/upload")
+async def upload_data(
+    sales: Optional[UploadFile] = File(None),
+    costs: Optional[UploadFile] = File(None),
+    products: Optional[UploadFile] = File(None),
+):
+    """
+    Upload CSV files to replace data. Pipeline cache is invalidated so the next
+    request uses the new data. At least one file must be provided.
+    """
+    if not any([sales, costs, products]):
+        raise HTTPException(
+            status_code=400,
+            detail="At least one file required: sales, costs, or products",
+        )
+    data_dir = Config.DATA_DIR
+    os.makedirs(data_dir, exist_ok=True)
+    uploaded = []
+    try:
+        if sales:
+            path = os.path.join(data_dir, "sales.csv")
+            content = await sales.read()
+            with open(path, "wb") as f:
+                f.write(content)
+            uploaded.append("sales")
+        if costs:
+            path = os.path.join(data_dir, "costs.csv")
+            content = await costs.read()
+            with open(path, "wb") as f:
+                f.write(content)
+            uploaded.append("costs")
+        if products:
+            path = os.path.join(data_dir, "products.csv")
+            content = await products.read()
+            with open(path, "wb") as f:
+                f.write(content)
+            uploaded.append("products")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to save file: {e}")
+    if not uploaded:
+        raise HTTPException(
+            status_code=400,
+            detail="No file content received. Use form keys: sales, costs, products",
+        )
+    PipelineCache.reset()
+    return {"message": "Upload successful", "files": uploaded}
+
+
 @app.get("/api/health")
 async def health():
-    """Health check; optionally triggers pipeline init."""
+    """Health check; returns 503 when pipeline is unavailable (REST convention)."""
     try:
         PipelineCache.get().ensure_initialized()
         return {"status": "ok", "initialized": True}
-    except HTTPException:
-        return {"status": "error", "initialized": False}
+    except HTTPException as e:
+        raise e
     except Exception as e:
-        return {"status": "error", "detail": str(e)}
+        raise HTTPException(status_code=503, detail=f"Service unavailable: {e}")
 
 
 @app.get("/")
@@ -447,10 +592,13 @@ async def root():
             "GET /api/loss-products",
             "POST /api/recommendation",
             "GET /api/report",
+            "POST /api/upload",
         ],
     }
 
 
 if __name__ == "__main__":
     import uvicorn
+    print("Starting Autonomous Business Analyst API on http://localhost:8000")
+    print("Docs: http://localhost:8000/docs  |  Upload: POST http://localhost:8000/api/upload\n")
     uvicorn.run(app, host="0.0.0.0", port=8000)

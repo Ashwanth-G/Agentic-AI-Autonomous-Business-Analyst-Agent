@@ -21,8 +21,11 @@ export interface LossProduct extends Product {
   reason: string;
 }
 
+export type StrategyFocus = 'balanced' | 'pricing' | 'sales' | 'cost' | 'turnaround';
+
 export interface RecommendationRequest {
   targetProfit: number;
+  strategyFocus?: StrategyFocus;
 }
 
 export interface Strategy {

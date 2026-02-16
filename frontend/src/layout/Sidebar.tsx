@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Lightbulb,
   FileText,
+  Upload,
 } from 'lucide-react';
 import { cn } from '@/utils';
 
@@ -33,6 +34,11 @@ const navItems = [
     to: '/reports',
     label: 'Reports',
     icon: FileText,
+  },
+  {
+    to: '/upload',
+    label: 'Upload Data',
+    icon: Upload,
   },
 ];
 

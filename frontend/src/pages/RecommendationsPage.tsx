@@ -9,9 +9,19 @@ import { Loading } from '@/components/ui/Loading';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { useAsync } from '@/hooks/useAsync';
 import { apiService } from '@/services/api';
+import type { StrategyFocus } from '@/types';
+
+const STRATEGY_FOCUS_OPTIONS: { value: StrategyFocus; label: string; description: string }[] = [
+  { value: 'balanced', label: 'Balanced', description: 'Mix of pricing, sales & cost strategies' },
+  { value: 'pricing', label: 'Pricing focus', description: 'Optimize prices by product' },
+  { value: 'sales', label: 'Sales growth', description: 'Strategies to increase volume' },
+  { value: 'cost', label: 'Cost reduction', description: 'Cut costs by product' },
+  { value: 'turnaround', label: 'Turnaround', description: 'Loss products & urgent fixes first' },
+];
 
 export function RecommendationsPage() {
   const [targetProfit, setTargetProfit] = useState('');
+  const [strategyFocus, setStrategyFocus] = useState<StrategyFocus>('balanced');
   const { data: recommendation, loading, error, execute } = useAsync();
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -20,7 +30,9 @@ export function RecommendationsPage() {
     if (isNaN(profit) || profit <= 0) {
       return;
     }
-    await execute(() => apiService.getRecommendation({ targetProfit: profit }));
+    await execute(() =>
+      apiService.getRecommendation({ targetProfit: profit, strategyFocus })
+    );
   };
 
   return (
@@ -40,19 +52,37 @@ export function RecommendationsPage() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="flex gap-4">
-            <div className="flex-1">
-              <Input
-                type="number"
-                placeholder="Enter target profit percentage (e.g., 25)"
-                value={targetProfit}
-                onChange={(e) => setTargetProfit(e.target.value)}
-                min="0"
-                step="0.01"
-                required
-              />
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-sm font-medium">Target profit (%)</label>
+                <Input
+                  type="number"
+                  placeholder="e.g. 25"
+                  value={targetProfit}
+                  onChange={(e) => setTargetProfit(e.target.value)}
+                  min="0"
+                  step="0.01"
+                  required
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium">Strategy focus (your priority)</label>
+                <select
+                  value={strategyFocus}
+                  onChange={(e) => setStrategyFocus(e.target.value as StrategyFocus)}
+                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
+                >
+                  {STRATEGY_FOCUS_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label} – {opt.description}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
-            <Button type="submit" disabled={loading} className="px-8">
+            <div className="flex gap-4">
+              <Button type="submit" disabled={loading} className="px-8">
               {loading ? (
                 <>
                   <Loading className="mr-2" />
@@ -62,6 +92,7 @@ export function RecommendationsPage() {
                 'Generate Strategies'
               )}
             </Button>
+            </div>
           </form>
         </CardContent>
       </Card>
@@ -79,6 +110,9 @@ export function RecommendationsPage() {
             <h2 className="text-2xl font-bold font-display">
               Recommended Strategies for {recommendation.targetProfit}% Profit Margin
             </h2>
+            <p className="text-muted-foreground text-sm">
+              Focus: {STRATEGY_FOCUS_OPTIONS.find((o) => o.value === strategyFocus)?.label ?? strategyFocus}
+            </p>
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {recommendation.strategies.map((strategy) => (
                 <StrategyCard key={strategy.id} strategy={strategy} />

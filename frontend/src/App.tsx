@@ -5,6 +5,7 @@ import { ProductsPage } from './pages/ProductsPage';
 import { LossDetectionPage } from './pages/LossDetectionPage';
 import { RecommendationsPage } from './pages/RecommendationsPage';
 import { ReportsPage } from './pages/ReportsPage';
+import { UploadPage } from './pages/UploadPage';
 
 function App() {
   return (
@@ -16,6 +17,7 @@ function App() {
           <Route path="/loss-detection" element={<LossDetectionPage />} />
           <Route path="/recommendations" element={<RecommendationsPage />} />
           <Route path="/reports" element={<ReportsPage />} />
+          <Route path="/upload" element={<UploadPage />} />
         </Routes>
       </Layout>
     </BrowserRouter>

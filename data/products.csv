@@ -1,6 +1,6 @@
-product_id,product_name,category,unit_price
-P001,Vandal,AR,1200
-P002,Phantom,AR,350
-P003,Operator,Sniper,145
-P004,Sheriff,Pistol,1200
-P005,Marshall,Sniper,165
+product_id,product_name,category,unit_price,launch_year
+P001,Vandal,AR,1200,2022
+P002,Phantom,AR,350,2021
+P003,Operator,Sniper,145,2020
+P004,Sheriff,Pistol,1200,2019
+P005,Marshall,Sniper,165,2023

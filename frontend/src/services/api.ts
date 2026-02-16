@@ -26,8 +26,10 @@ class ApiService {
     this.client.interceptors.response.use(
       (response) => response,
       (error: AxiosError) => {
+        const data = error.response?.data as { message?: string; detail?: string } | undefined;
+        const message = data?.message ?? data?.detail ?? error.message ?? 'An unexpected error occurred';
         const apiError: ApiError = {
-          message: error.response?.data?.message || error.message || 'An unexpected error occurred',
+          message: typeof message === 'string' ? message : 'An unexpected error occurred',
           status: error.response?.status,
         };
         return Promise.reject(apiError);
@@ -57,6 +59,18 @@ class ApiService {
 
   async getReport(): Promise<Report> {
     const response = await this.client.get<Report>('/api/report');
+    return response.data;
+  }
+
+  async uploadData(files: { sales?: File; costs?: File; products?: File }): Promise<{ message: string; files: string[] }> {
+    const form = new FormData();
+    if (files.sales) form.append('sales', files.sales);
+    if (files.costs) form.append('costs', files.costs);
+    if (files.products) form.append('products', files.products);
+    const response = await this.client.post<{ message: string; files: string[] }>('/api/upload', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+    });
     return response.data;
   }
 }
